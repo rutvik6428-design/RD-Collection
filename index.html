@@ -99,6 +99,23 @@
       outline: none;
     }
     input:focus { border-color: var(--primary); }
+    input[readonly] {
+      background: #f0fdfa;
+      border-color: #99f6e4;
+      color: var(--primary-dark);
+      font-weight: 800;
+      cursor: not-allowed;
+    }
+    .last-acc-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .last-acc-box b { color: var(--text); }
     .btn {
       width: 100%;
       padding: 13px;
@@ -110,6 +127,7 @@
     }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; }
+    .btn-secondary { background: #0284c7; color: #fff; margin-top: 8px; }
     .btn-whatsapp { background: #16a34a; color: #fff; margin-top: 10px; }
     .suggestions {
       position: absolute;
@@ -347,13 +365,28 @@
     </div>
   </div>
 
-  <!-- TAB 3: ACCOUNTS (OPEN / CLOSE) -->
+  <!-- TAB 3: ACCOUNTS (OPEN / CLOSE / MONTHLY SHEET) -->
   <div id="tab-accounts" class="section">
     <div class="card">
-      <div class="card-title">Open New 12-Month Account</div>
+      <div class="card-title">Download Month-End Collection Sheet</div>
       <div class="form-group">
-        <label>New Account Number</label>
-        <input type="text" id="newAccNo" placeholder="e.g. 2325" />
+        <label>Select Month</label>
+        <input type="month" id="reportMonth" />
+      </div>
+      <button class="btn btn-primary" onclick="openMonthlyReport(false)">Print / Download PDF Sheet</button>
+      <button class="btn btn-secondary" onclick="openMonthlyReport(true)">Download Excel File (.xls)</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Open New Account</div>
+
+      <div class="last-acc-box" id="lastAccInfo">
+        Last Account: <b>Loading...</b>
+      </div>
+
+      <div class="form-group">
+        <label>New Acc No :</label>
+        <input type="text" id="newAccNo" readonly />
       </div>
       <div class="form-group">
         <label>Customer Full Name</label>
@@ -387,7 +420,6 @@
 </nav>
 
 <script>
-  // PASTE YOUR APPS SCRIPT /exec URL BETWEEN THE QUOTES BELOW:
   const SAVED_DEFAULT_URL = "https://script.google.com/macros/s/AKfycbyRDKg5tPz-qND9lwb0jSWSADApcY8qnpG0zlxiqcNLDkn61LVDTLRgi2jCBmXjSdHr/exec";
 
   let SCRIPT_URL = localStorage.getItem("rd_script_url") || SAVED_DEFAULT_URL;
@@ -402,6 +434,7 @@
 
   window.onload = () => {
     setDefaultOpenDate();
+    document.getElementById("reportMonth").value = state.currentMonthKey;
     if (!SCRIPT_URL) {
       document.getElementById("setupCard").style.display = "block";
     } else {
@@ -414,6 +447,175 @@
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, "0");
     document.getElementById("newAccOpenDate").value = `${yyyy}-${mm}-01`;
+  }
+
+  function updateNextAccountFields() {
+    const infoBox = document.getElementById("lastAccInfo");
+    const newAccInput = document.getElementById("newAccNo");
+
+    if (!state.accounts || state.accounts.length === 0) {
+      infoBox.innerHTML = `Last Account: <b>None yet</b>`;
+      newAccInput.value = "1001";
+      return;
+    }
+
+    let lastAcc = state.accounts[0];
+    let maxNum = parseInt(lastAcc.accNo, 10) || 0;
+
+    state.accounts.forEach(a => {
+      const num = parseInt(a.accNo, 10);
+      if (!isNaN(num) && num >= maxNum) {
+        maxNum = num;
+        lastAcc = a;
+      }
+    });
+
+    infoBox.innerHTML = `Last Account: <b>${lastAcc.accNo} &mdash; ${lastAcc.name}</b>`;
+    newAccInput.value = String(maxNum + 1);
+  }
+
+  function openMonthlyReport(downloadAsExcel) {
+    const monthKey = document.getElementById("reportMonth").value || state.currentMonthKey;
+    const activeAccs = [...state.accounts]
+      .filter(a => a.status === "Active")
+      .sort((a, b) => (parseInt(a.accNo, 10) || 0) - (parseInt(b.accNo, 10) || 0));
+
+    if (activeAccs.length === 0) {
+      showToast("No active accounts found.");
+      return;
+    }
+
+    // Build account-wise monthly totals
+    const rowsData = activeAccs.map((acc, idx) => {
+      const totalAmt = state.transactions
+        .filter(t => t.accNo === acc.accNo && t.monthKey === monthKey)
+        .reduce((sum, t) => sum + t.amount, 0);
+      return {
+        sr: idx + 1,
+        accNo: acc.accNo,
+        amount: totalAmt
+      };
+    });
+
+    const grandTotal = rowsData.reduce((s, r) => s + r.amount, 0);
+    const rowsPerCol = 33;
+    const perPage = rowsPerCol * 3;
+    const totalPages = Math.ceil(rowsData.length / perPage);
+
+    let tablesHtml = "";
+
+    for (let p = 0; p < totalPages; p++) {
+      const start = p * perPage;
+      const col1 = rowsData.slice(start, start + rowsPerCol);
+      const col2 = rowsData.slice(start + rowsPerCol, start + rowsPerCol * 2);
+      const col3 = rowsData.slice(start + rowsPerCol * 2, start + rowsPerCol * 3);
+
+      const sum1 = col1.reduce((s, r) => s + r.amount, 0);
+      const sum2 = col2.reduce((s, r) => s + r.amount, 0);
+      const sum3 = col3.reduce((s, r) => s + r.amount, 0);
+
+      let bodyRows = "";
+      for (let r = 0; r < rowsPerCol; r++) {
+        const c1 = col1[r] || { sr: "", accNo: "", amount: "" };
+        const c2 = col2[r] || { sr: "", accNo: "", amount: "" };
+        const c3 = col3[r] || { sr: "", accNo: "", amount: "" };
+
+        bodyRows += `
+          <tr>
+            <td>${c1.sr}</td><td>${c1.accNo}</td><td>${c1.amount !== "" ? c1.amount : ""}</td>
+            <td>${c2.sr}</td><td>${c2.accNo}</td><td>${c2.amount !== "" ? c2.amount : ""}</td>
+            <td>${c3.sr}</td><td>${c3.accNo}</td><td>${c3.amount !== "" ? c3.amount : ""}</td>
+          </tr>
+        `;
+      }
+
+      const isLastPage = p === totalPages - 1;
+      tablesHtml += `
+        <div class="sheet-page" style="${!isLastPage ? 'page-break-after: always;' : ''}">
+          <div class="sheet-header">MONTHLY RD COLLECTION SUMMARY &mdash; ${monthKey} ${totalPages > 1 ? `(Page ${p + 1}/${totalPages})` : ""}</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Sr.No.</th><th>A/c No.</th><th>Amount</th>
+                <th>Sr.No.</th><th>A/c No.</th><th>Amount</th>
+                <th>Sr.No.</th><th>A/c No.</th><th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRows}
+              <tr class="total-row">
+                <td colspan="2">Total</td><td>${sum1.toFixed(2)}</td>
+                <td colspan="2">Total</td><td>${sum2.toFixed(2)}</td>
+                <td colspan="2">Total</td><td>${sum3.toFixed(2)}</td>
+              </tr>
+              ${isLastPage ? `
+              <tr class="grand-row">
+                <td colspan="3"></td>
+                <td colspan="2">GRAND TOTAL :</td>
+                <td>${grandTotal.toFixed(2)}</td>
+                <td colspan="3"></td>
+              </tr>` : ""}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    const fullHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8" />
+        <title>Monthly_Collection_${monthKey}</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 12px; color: #000; }
+          .toolbar { margin-bottom: 12px; display: flex; gap: 10px; }
+          .toolbar button { padding: 10px 16px; font-size: 14px; font-weight: bold; cursor: pointer; background: #0f766e; color: #fff; border: none; border-radius: 6px; }
+          .sheet-header { text-align: center; font-weight: bold; font-size: 14px; margin-bottom: 6px; }
+          table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+          th, td {
+            border: 1.5px solid #000;
+            text-align: center;
+            padding: 3px 4px;
+            font-size: 12px;
+            font-weight: bold;
+            height: 21px;
+          }
+          th { background: #f1f5f9; }
+          .total-row td, .grand-row td { font-size: 13px; background: #f8fafc; }
+          @media print {
+            .toolbar { display: none; }
+            body { margin: 0; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="toolbar">
+          <button onclick="window.print()">Print / Save as PDF</button>
+        </div>
+        ${tablesHtml}
+      </body>
+      </html>
+    `;
+
+    if (downloadAsExcel) {
+      const blob = new Blob([fullHtml], { type: "application/vnd.ms-excel;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `RD_Monthly_Collection_${monthKey}.xls`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("Excel sheet downloaded!");
+    } else {
+      const win = window.open("", "_blank");
+      if (!win) {
+        showToast("Please allow pop-ups to open the print sheet.");
+        return;
+      }
+      win.document.write(fullHtml);
+      win.document.close();
+    }
   }
 
   function saveScriptUrl() {
@@ -447,7 +649,9 @@
         state.accounts = data.accounts || [];
         state.transactions = data.transactions || [];
         document.getElementById("entryDate").value = state.today;
+        document.getElementById("reportMonth").value = state.currentMonthKey;
         document.getElementById("headerDate").textContent = "Date: " + formatDisplayDate(state.today);
+        updateNextAccountFields();
         renderDashboard();
         renderManageAccounts();
         showToast("Synced!");
@@ -462,6 +666,7 @@
     document.querySelectorAll(".nav-tab").forEach(t => t.classList.remove("active"));
     document.getElementById("tab-" + tab).classList.add("active");
     el.classList.add("active");
+    if (tab === "accounts") updateNextAccountFields();
   }
 
   function toggleDateLock() {
@@ -732,7 +937,7 @@
     const openingDate = document.getElementById("newAccOpenDate").value;
 
     if (!accNo || !name || !openingDate) {
-      showToast("Please fill Account No, Name, and Opening Date.");
+      showToast("Please enter Customer Name and Opening Date.");
       return;
     }
 
@@ -753,7 +958,6 @@
       const result = await res.json();
       showToast(result.message);
       if (result.status === "success") {
-        document.getElementById("newAccNo").value = "";
         document.getElementById("newAccName").value = "";
         setDefaultOpenDate();
         await loadData();
