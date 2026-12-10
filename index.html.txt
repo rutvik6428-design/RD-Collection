@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Daily RD Collection Manager</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+    }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 16px 18px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    header h1 { font-size: 18px; font-weight: 700; }
+    header .sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+    .icon-btn {
+      background: rgba(255,255,255,0.18);
+      border: none;
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .container { max-width: 560px; margin: 0 auto; padding: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stats-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+    .stat-val { font-size: 20px; font-weight: 800; color: var(--primary); margin-top: 4px; }
+    .form-group { margin-bottom: 13px; position: relative; }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    input {
+      width: 100%;
+      padding: 12px 13px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+    .btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-whatsapp { background: #16a34a; color: #fff; margin-top: 10px; }
+    .suggestions {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+      max-height: 210px;
+      overflow-y: auto;
+      z-index: 30;
+      display: none;
+    }
+    .sug-item {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .sug-item:hover { background: #f0fdfa; }
+    .sug-acc { font-weight: 700; color: var(--primary); }
+    .acc-preview {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 13px;
+      display: none;
+    }
+    .acc-preview h3 { font-size: 15px; color: var(--primary-dark); }
+    .acc-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .acc-meta span b { color: var(--text); }
+    .dup-alert {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-top: 8px;
+      font-weight: 600;
+      display: none;
+    }
+    .list-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .list-item:last-child { border-bottom: none; }
+    .li-main { font-size: 14px; font-weight: 600; }
+    .li-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .li-amt { font-size: 15px; font-weight: 800; color: var(--success); text-align: right; }
+    .del-btn {
+      background: #fee2e2;
+      color: var(--danger);
+      border: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 4px;
+      cursor: pointer;
+    }
+    .pb-banner {
+      background: linear-gradient(135deg, #0f766e, #0284c7);
+      color: #fff;
+      border-radius: 12px;
+      padding: 16px;
+      margin-top: 12px;
+    }
+    .pb-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,0.2);
+    }
+    .pb-label { font-size: 11px; opacity: 0.85; }
+    .pb-val { font-size: 18px; font-weight: 800; margin-top: 2px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-active { background: #dcfce7; color: #166534; }
+    .badge-closed { background: #fee2e2; color: #991b1b; }
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      display: flex;
+      z-index: 25;
+    }
+    .nav-tab {
+      flex: 1;
+      padding: 10px 4px;
+      text-align: center;
+      border: none;
+      background: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .nav-tab.active { color: var(--primary); }
+    .nav-tab span { display: block; font-size: 18px; margin-bottom: 2px; }
+    .section { display: none; }
+    .section.active { display: block; }
+    #toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 50;
+      display: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>RD Collection App</h1>
+    <div class="sub" id="headerDate">Loading...</div>
+  </div>
+  <button class="icon-btn" onclick="loadData()">&#8635; Sync</button>
+</header>
+
+<div id="toast"></div>
+
+<div class="container">
+
+  <div class="card" id="setupCard" style="display:none; border-color:#f59e0b; background:#fffbeb;">
+    <div class="card-title" style="color:#92400e;">Connect Your Google Sheet</div>
+    <p style="font-size:13px; color:#78350f; margin-bottom:10px;">
+      Paste your Google Apps Script Web App URL below to sync your collection sheet.
+    </p>
+    <div class="form-group">
+      <input type="url" id="scriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
+    </div>
+    <button class="btn btn-primary" onclick="saveScriptUrl()">Connect &amp; Load Data</button>
+  </div>
+
+  <!-- TAB 1: DAILY COLLECTION -->
+  <div id="tab-collect" class="section active">
+    <div class="stats-row">
+      <div class="stat-box">
+        <div class="stat-label">Today's Collection</div>
+        <div class="stat-val" id="todayTotal">&#8377;0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">This Month Total</div>
+        <div class="stat-val" id="monthTotal">&#8377;0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>New Daily Entry</span>
+        <span style="font-size:12px; color:var(--primary); cursor:pointer;" onclick="toggleDateLock()" id="lockLabel">&#128274; Today Locked</span>
+      </div>
+
+      <div class="form-group" id="dateFieldWrap" style="display:none;">
+        <label>Collection Date (Admin PIN Required for Past Dates)</label>
+        <input type="date" id="entryDate" />
+      </div>
+
+      <div class="form-group">
+        <label>Account Number or Customer Name</label>
+        <input type="text" id="accSearch" placeholder="Type Acc No (e.g. 2090) or Name..." autocomplete="off" oninput="handleAccSearch()" />
+        <div class="suggestions" id="accSuggestions"></div>
+      </div>
+
+      <div class="acc-preview" id="accPreview">
+        <h3 id="prevName">-</h3>
+        <div class="acc-meta">
+          <span>A/C: <b id="prevAccNo">-</b></span>
+          <span>This Month: <b id="prevMonthBal">&#8377;0</b></span>
+          <span>Total Balance: <b id="prevTotalBal">&#8377;0</b></span>
+        </div>
+        <div class="dup-alert" id="dupAlert">&#9888;&#65039; Already collected for this account today!</div>
+      </div>
+
+      <div class="form-group">
+        <label>Amount (&#8377;)</label>
+        <input type="number" id="amountInput" inputmode="numeric" placeholder="Enter amount (e.g. 500)" />
+      </div>
+
+      <button class="btn btn-primary" id="saveEntryBtn" onclick="submitCollection()">Save Collection</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Today's Entries (<span id="todayCount">0</span>)</span>
+      </div>
+      <div id="todayList">
+        <p style="font-size:13px; color:var(--muted);">No entries recorded today yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: PASSBOOK & BALANCE CHECK -->
+  <div id="tab-passbook" class="section">
+    <div class="card">
+      <div class="card-title">Customer Balance &amp; Passbook</div>
+      <div class="form-group">
+        <label>Search Account No or Name</label>
+        <input type="text" id="pbSearch" placeholder="Enter Acc No or Name..." oninput="renderPassbookSearch()" />
+      </div>
+      <div id="pbQuickList"></div>
+      <div id="pbResult"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: ACCOUNTS (OPEN / CLOSE) -->
+  <div id="tab-accounts" class="section">
+    <div class="card">
+      <div class="card-title">Open New 12-Month Account</div>
+      <div class="form-group">
+        <label>New Account Number</label>
+        <input type="text" id="newAccNo" placeholder="e.g. 2325" />
+      </div>
+      <div class="form-group">
+        <label>Customer Full Name</label>
+        <input type="text" id="newAccName" placeholder="e.g. RAMESHBHAI PATEL" style="text-transform:uppercase;" />
+      </div>
+      <div class="form-group">
+        <label>Opening Date (Defaults to 1st of Current Month)</label>
+        <input type="date" id="newAccOpenDate" />
+      </div>
+      <button class="btn btn-primary" id="openAccBtn" onclick="openNewAccount()">Create Account</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>All Accounts (<span id="totalAccCount">0</span>)</span>
+        <span style="font-size:11px; color:var(--muted); cursor:pointer;" onclick="resetUrl()">Change Sheet URL</span>
+      </div>
+      <div class="form-group">
+        <input type="text" id="manageSearch" placeholder="Filter accounts..." oninput="renderManageAccounts()" />
+      </div>
+      <div id="manageAccList"></div>
+    </div>
+  </div>
+
+</div>
+
+<nav class="bottom-nav">
+  <button class="nav-tab active" onclick="switchTab('collect', this)"><span>&#128176;</span>Collect</button>
+  <button class="nav-tab" onclick="switchTab('passbook', this)"><span>&#128214;</span>Passbook</button>
+  <button class="nav-tab" onclick="switchTab('accounts', this)"><span>&#128101;</span>Accounts</button>
+</nav>
+
+<script>
+  // PASTE YOUR APPS SCRIPT /exec URL BETWEEN THE QUOTES BELOW:
+  const SAVED_DEFAULT_URL = "https://script.google.com/macros/s/AKfycbyRDKg5tPz-qND9lwb0jSWSADApcY8qnpG0zlxiqcNLDkn61LVDTLRgi2jCBmXjSdHr/exec";
+
+  let SCRIPT_URL = localStorage.getItem("rd_script_url") || SAVED_DEFAULT_URL;
+  let state = {
+    today: new Date().toISOString().slice(0, 10),
+    currentMonthKey: new Date().toISOString().slice(0, 7),
+    accounts: [],
+    transactions: [],
+    selectedAccNo: null,
+    dateUnlocked: false
+  };
+
+  window.onload = () => {
+    setDefaultOpenDate();
+    if (!SCRIPT_URL) {
+      document.getElementById("setupCard").style.display = "block";
+    } else {
+      loadData();
+    }
+  };
+
+  function setDefaultOpenDate() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    document.getElementById("newAccOpenDate").value = `${yyyy}-${mm}-01`;
+  }
+
+  function saveScriptUrl() {
+    const url = document.getElementById("scriptUrlInput").value.trim();
+    if (!url.startsWith("https://script.google.com/")) {
+      showToast("Please paste a valid Google Apps Script URL.");
+      return;
+    }
+    localStorage.setItem("rd_script_url", url);
+    SCRIPT_URL = url;
+    document.getElementById("setupCard").style.display = "none";
+    loadData();
+  }
+
+  function resetUrl() {
+    if (confirm("Change connected Google Sheet URL?")) {
+      localStorage.removeItem("rd_script_url");
+      location.reload();
+    }
+  }
+
+  async function loadData() {
+    if (!SCRIPT_URL) return;
+    showToast("Syncing with Google Sheet...");
+    try {
+      const res = await fetch(SCRIPT_URL);
+      const data = await res.json();
+      if (data.status === "success") {
+        state.today = data.today;
+        state.currentMonthKey = data.currentMonthKey;
+        state.accounts = data.accounts || [];
+        state.transactions = data.transactions || [];
+        document.getElementById("entryDate").value = state.today;
+        document.getElementById("headerDate").textContent = "Date: " + formatDisplayDate(state.today);
+        renderDashboard();
+        renderManageAccounts();
+        showToast("Synced!");
+      }
+    } catch (e) {
+      showToast("Sync error. Check internet or Script URL.");
+    }
+  }
+
+  function switchTab(tab, el) {
+    document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+    document.querySelectorAll(".nav-tab").forEach(t => t.classList.remove("active"));
+    document.getElementById("tab-" + tab).classList.add("active");
+    el.classList.add("active");
+  }
+
+  function toggleDateLock() {
+    if (!state.dateUnlocked) {
+      const pin = prompt("Enter Admin PIN to unlock past-date entries:");
+      if (!pin) return;
+      state.adminPin = pin;
+      state.dateUnlocked = true;
+      document.getElementById("dateFieldWrap").style.display = "block";
+      document.getElementById("lockLabel").innerHTML = "&#128275; Date Unlocked";
+    } else {
+      state.dateUnlocked = false;
+      document.getElementById("entryDate").value = state.today;
+      document.getElementById("dateFieldWrap").style.display = "none";
+      document.getElementById("lockLabel").innerHTML = "&#128274; Today Locked";
+    }
+  }
+
+  function handleAccSearch() {
+    const q = document.getElementById("accSearch").value.trim().toLowerCase();
+    const box = document.getElementById("accSuggestions");
+    state.selectedAccNo = null;
+    document.getElementById("accPreview").style.display = "none";
+
+    if (!q) {
+      box.style.display = "none";
+      return;
+    }
+
+    const matches = state.accounts.filter(a =>
+      a.status === "Active" &&
+      (a.accNo.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
+    ).slice(0, 8);
+
+    const exact = state.accounts.find(a => a.status === "Active" && a.accNo.toLowerCase() === q);
+    if (exact) selectAccount(exact.accNo);
+
+    if (matches.length === 0) {
+      box.innerHTML = `<div class="sug-item" style="color:var(--muted);">No active account found</div>`;
+    } else {
+      box.innerHTML = matches.map(a => `
+        <div class="sug-item" onclick="selectAccount('${a.accNo}')">
+          <span class="sug-acc">${a.accNo}</span> &mdash; ${a.name}
+        </div>
+      `).join("");
+    }
+    box.style.display = "block";
+  }
+
+  function selectAccount(accNo) {
+    const acc = state.accounts.find(a => a.accNo === accNo);
+    if (!acc) return;
+    state.selectedAccNo = acc.accNo;
+    document.getElementById("accSearch").value = `${acc.accNo} - ${acc.name}`;
+    document.getElementById("accSuggestions").style.display = "none";
+
+    const stats = getAccountStats(acc);
+    document.getElementById("prevName").textContent = acc.name;
+    document.getElementById("prevAccNo").textContent = acc.accNo;
+    document.getElementById("prevMonthBal").textContent = "₹" + stats.monthTotal.toLocaleString("en-IN");
+    document.getElementById("prevTotalBal").textContent = "₹" + stats.cumulativeTotal.toLocaleString("en-IN");
+
+    const entryDate = document.getElementById("entryDate").value || state.today;
+    const alreadyToday = state.transactions.some(t => t.accNo === acc.accNo && t.date === entryDate);
+    document.getElementById("dupAlert").style.display = alreadyToday ? "block" : "none";
+    document.getElementById("accPreview").style.display = "block";
+    document.getElementById("amountInput").focus();
+  }
+
+  function getAccountStats(acc) {
+    const accTxns = state.transactions.filter(t => t.accNo === acc.accNo);
+    const monthTotal = accTxns
+      .filter(t => t.monthKey === state.currentMonthKey)
+      .reduce((s, t) => s + t.amount, 0);
+    const txnSum = accTxns
+      .filter(t => !acc.openingDate || t.date >= acc.openingDate)
+      .reduce((s, t) => s + t.amount, 0);
+    const cumulativeTotal = (acc.prevBalance || 0) + txnSum;
+    return { monthTotal, cumulativeTotal, txns: accTxns };
+  }
+
+  async function submitCollection() {
+    if (!state.selectedAccNo) {
+      showToast("Please select a valid active account from the list.");
+      return;
+    }
+    const amount = Number(document.getElementById("amountInput").value);
+    if (!amount || amount <= 0) {
+      showToast("Enter a valid amount.");
+      return;
+    }
+    const entryDate = document.getElementById("entryDate").value || state.today;
+    const btn = document.getElementById("saveEntryBtn");
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "add_collection",
+          accNo: state.selectedAccNo,
+          amount: amount,
+          date: entryDate,
+          pin: state.adminPin || ""
+        })
+      });
+      const result = await res.json();
+      if (result.status === "success") {
+        showToast(result.message);
+        document.getElementById("accSearch").value = "";
+        document.getElementById("amountInput").value = "";
+        document.getElementById("accPreview").style.display = "none";
+        state.selectedAccNo = null;
+        await loadData();
+      } else {
+        showToast(result.message);
+      }
+    } catch (e) {
+      showToast("Failed to save. Check connection.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Save Collection";
+    }
+  }
+
+  async function deleteEntry(txnId) {
+    if (!confirm("Remove this entry?")) return;
+    showToast("Removing...");
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({ action: "delete_txn", txnId: txnId, pin: state.adminPin || "" })
+      });
+      const result = await res.json();
+      showToast(result.message);
+      if (result.status === "success") await loadData();
+    } catch (e) {
+      showToast("Error removing entry.");
+    }
+  }
+
+  function renderDashboard() {
+    const todayTxns = state.transactions.filter(t => t.date === state.today).reverse();
+    const todaySum = todayTxns.reduce((s, t) => s + t.amount, 0);
+    const monthSum = state.transactions
+      .filter(t => t.monthKey === state.currentMonthKey)
+      .reduce((s, t) => s + t.amount, 0);
+
+    document.getElementById("todayTotal").textContent = "₹" + todaySum.toLocaleString("en-IN");
+    document.getElementById("monthTotal").textContent = "₹" + monthSum.toLocaleString("en-IN");
+    document.getElementById("todayCount").textContent = todayTxns.length;
+
+    const listEl = document.getElementById("todayList");
+    if (todayTxns.length === 0) {
+      listEl.innerHTML = `<p style="font-size:13px; color:var(--muted);">No entries recorded today yet.</p>`;
+      return;
+    }
+
+    listEl.innerHTML = todayTxns.map(t => {
+      const acc = state.accounts.find(a => a.accNo === t.accNo);
+      const name = acc ? acc.name : "Unknown";
+      return `
+        <div class="list-item">
+          <div>
+            <div class="li-main">${t.accNo} &bull; ${name}</div>
+            <div class="li-sub">${formatDisplayDate(t.date)}</div>
+          </div>
+          <div>
+            <div class="li-amt">+₹${t.amount.toLocaleString("en-IN")}</div>
+            <button class="del-btn" onclick="deleteEntry('${t.txnId}')">Undo</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderPassbookSearch() {
+    const q = document.getElementById("pbSearch").value.trim().toLowerCase();
+    const quick = document.getElementById("pbQuickList");
+    const resBox = document.getElementById("pbResult");
+    resBox.innerHTML = "";
+
+    if (!q) {
+      quick.innerHTML = "";
+      return;
+    }
+
+    const matches = state.accounts.filter(a =>
+      a.accNo.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)
+    ).slice(0, 6);
+
+    quick.innerHTML = matches.map(a => `
+      <div class="list-item" style="cursor:pointer;" onclick="showPassbook('${a.accNo}')">
+        <div>
+          <div class="li-main">${a.accNo} &mdash; ${a.name}</div>
+          <div class="li-sub">Opened: ${formatDisplayDate(a.openingDate)}</div>
+        </div>
+        <span class="badge ${a.status === 'Active' ? 'badge-active' : 'badge-closed'}">${a.status}</span>
+      </div>
+    `).join("");
+
+    if (matches.length === 1) {
+      showPassbook(matches[0].accNo);
+    }
+  }
+
+  function showPassbook(accNo) {
+    const acc = state.accounts.find(a => a.accNo === accNo);
+    if (!acc) return;
+    document.getElementById("pbQuickList").innerHTML = "";
+
+    const stats = getAccountStats(acc);
+    const monthsDone = calcMonthsElapsed(acc.openingDate, state.today);
+    const sortedTxns = [...stats.txns].sort((a, b) => b.date.localeCompare(a.date));
+
+    const waText = encodeURIComponent(
+      `*RD Account Summary*\n` +
+      `A/C No: ${acc.accNo}\n` +
+      `Name: ${acc.name}\n` +
+      `Opening Date: ${formatDisplayDate(acc.openingDate)} (${monthsDone}/12 Months)\n` +
+      `Current Month Collection: ₹${stats.monthTotal.toLocaleString("en-IN")}\n` +
+      `Total Balance Till Date: ₹${stats.cumulativeTotal.toLocaleString("en-IN")}`
+    );
+
+    document.getElementById("pbResult").innerHTML = `
+      <div class="pb-banner">
+        <div style="font-size:12px; opacity:0.85;">A/C No: ${acc.accNo} &bull; ${acc.status}</div>
+        <div style="font-size:18px; font-weight:800; margin-top:2px;">${acc.name}</div>
+        <div style="font-size:12px; opacity:0.9; margin-top:4px;">
+          Opened: ${formatDisplayDate(acc.openingDate)} &rarr; Maturity: ${formatDisplayDate(acc.maturityDate)} (${monthsDone} of 12 Months)
+        </div>
+        <div class="pb-grid">
+          <div>
+            <div class="pb-label">Current Month (${state.currentMonthKey})</div>
+            <div class="pb-val">&#8377;${stats.monthTotal.toLocaleString("en-IN")}</div>
+          </div>
+          <div>
+            <div class="pb-label">Total Balance (Till Date)</div>
+            <div class="pb-val">&#8377;${stats.cumulativeTotal.toLocaleString("en-IN")}</div>
+          </div>
+        </div>
+      </div>
+
+      <a href="https://wa.me/?text=${waText}" target="_blank" style="text-decoration:none;">
+        <button class="btn btn-whatsapp">Share Balance on WhatsApp</button>
+      </a>
+
+      <div style="margin-top:16px; font-size:13px; font-weight:700; color:var(--muted);">
+        PASSBOOK HISTORY ${acc.prevBalance ? `(Prior Months: ₹${acc.prevBalance.toLocaleString("en-IN")})` : ""}
+      </div>
+      <div>
+        ${sortedTxns.length === 0 ? '<p style="font-size:13px; color:var(--muted); margin-top:8px;">No current-month deposits yet.</p>' :
+          sortedTxns.map(t => `
+            <div class="list-item">
+              <div class="li-main">${formatDisplayDate(t.date)}</div>
+              <div class="li-amt">+&#8377;${t.amount.toLocaleString("en-IN")}</div>
+            </div>
+          `).join("")
+        }
+      </div>
+    `;
+  }
+
+  async function openNewAccount() {
+    const accNo = document.getElementById("newAccNo").value.trim();
+    const name = document.getElementById("newAccName").value.trim().toUpperCase();
+    const openingDate = document.getElementById("newAccOpenDate").value;
+
+    if (!accNo || !name || !openingDate) {
+      showToast("Please fill Account No, Name, and Opening Date.");
+      return;
+    }
+
+    const btn = document.getElementById("openAccBtn");
+    btn.disabled = true;
+    btn.textContent = "Creating...";
+
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "open_account",
+          accNo: accNo,
+          name: name,
+          openingDate: openingDate
+        })
+      });
+      const result = await res.json();
+      showToast(result.message);
+      if (result.status === "success") {
+        document.getElementById("newAccNo").value = "";
+        document.getElementById("newAccName").value = "";
+        setDefaultOpenDate();
+        await loadData();
+      }
+    } catch (e) {
+      showToast("Error creating account.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Create Account";
+    }
+  }
+
+  async function toggleAccountStatus(accNo, currentStatus) {
+    const nextStatus = currentStatus === "Active" ? "Closed" : "Active";
+    const pin = prompt(`Enter Admin PIN to mark A/C ${accNo} as ${nextStatus}:`);
+    if (!pin) return;
+
+    showToast("Updating status...");
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "toggle_status",
+          accNo: accNo,
+          newStatus: nextStatus,
+          pin: pin
+        })
+      });
+      const result = await res.json();
+      showToast(result.message);
+      if (result.status === "success") await loadData();
+    } catch (e) {
+      showToast("Failed to update status.");
+    }
+  }
+
+  function renderManageAccounts() {
+    const q = document.getElementById("manageSearch").value.trim().toLowerCase();
+    const filtered = state.accounts.filter(a =>
+      a.accNo.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)
+    );
+    document.getElementById("totalAccCount").textContent = state.accounts.length;
+
+    document.getElementById("manageAccList").innerHTML = filtered.map(a => {
+      const stats = getAccountStats(a);
+      return `
+        <div class="list-item">
+          <div>
+            <div class="li-main">${a.accNo} &bull; ${a.name}</div>
+            <div class="li-sub">
+              Open: ${formatDisplayDate(a.openingDate)} &bull; Bal: &#8377;${stats.cumulativeTotal.toLocaleString("en-IN")}
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <span class="badge ${a.status === 'Active' ? 'badge-active' : 'badge-closed'}">${a.status}</span><br/>
+            <button class="del-btn" style="background:#f1f5f9; color:#334155;" onclick="toggleAccountStatus('${a.accNo}', '${a.status}')">
+              ${a.status === 'Active' ? 'Close A/C' : 'Reopen'}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function calcMonthsElapsed(openStr, todayStr) {
+    if (!openStr || !todayStr) return 1;
+    const [oy, om] = openStr.split("-").map(Number);
+    const [ty, tm] = todayStr.split("-").map(Number);
+    const diff = (ty - oy) * 12 + (tm - om) + 1;
+    return Math.min(12, Math.max(1, diff));
+  }
+
+  function formatDisplayDate(iso) {
+    if (!iso) return "-";
+    const [y, m, d] = iso.split("-");
+    return `${d}-${m}-${y}`;
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 3000);
+  }
+</script>
+
+</body>
+</html>
