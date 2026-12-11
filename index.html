@@ -129,6 +129,7 @@
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-secondary { background: #0284c7; color: #fff; margin-top: 8px; }
+    .btn-danger { background: var(--danger); color: #fff; margin-top: 8px; }
     .btn-whatsapp { background: #16a34a; color: #fff; margin-top: 10px; }
     .suggestions {
       position: absolute;
@@ -253,6 +254,24 @@
     .nav-tab span { display: block; font-size: 18px; margin-bottom: 2px; }
     .section { display: none; }
     .section.active { display: block; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 45;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-box {
+      background: #fff;
+      border-radius: 16px;
+      max-width: 440px;
+      width: 100%;
+      padding: 18px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+    }
     #toast {
       position: fixed;
       top: 72px;
@@ -285,6 +304,32 @@
 
 <div id="toast"></div>
 
+<!-- CLOSE / REFUND / TRANSFER MODAL -->
+<div class="modal-backdrop" id="closeModal">
+  <div class="modal-box">
+    <div class="card-title">
+      <span id="closeModalTitle">Close Account</span>
+      <span style="cursor:pointer; color:var(--muted); font-size:18px;" onclick="closeModalBox()">&times;</span>
+    </div>
+    <p id="closeModalDesc" style="font-size:13px; color:var(--muted); margin-bottom:12px; line-height:1.45;"></p>
+
+    <div class="form-group">
+      <label>Admin PIN Required</label>
+      <input type="password" id="closeModalPin" inputmode="numeric" placeholder="Enter Admin PIN (e.g. 1234)" />
+    </div>
+
+    <button class="btn btn-danger" onclick="executeCloseAction('refund')" id="btnRefundClose">
+      1. Close &amp; Refund Current Month
+    </button>
+    <button class="btn btn-primary" style="margin-top:8px;" onclick="executeCloseAction('transfer')" id="btnTransferClose">
+      2. Close &amp; Move Entries to New A/C
+    </button>
+    <button class="btn" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModalBox()">
+      Cancel
+    </button>
+  </div>
+</div>
+
 <div class="container">
 
   <!-- LOGIN CARD -->
@@ -304,10 +349,10 @@
     <button class="btn btn-primary" id="loginBtn" onclick="loginAgent()">Login</button>
   </div>
 
-  <!-- ADMIN AGENT FILTER BAR (Only visible when logged in as ADMIN) -->
+  <!-- ADMIN AGENT FILTER BAR -->
   <div class="card" id="adminFilterCard" style="display:none; background:#f0fdfa; border-color:#99f6e4;">
     <div class="form-group" style="margin-bottom:0;">
-      <label style="color:var(--primary-dark);">Master Admin View — Select Active Agent Code</label>
+      <label style="color:var(--primary-dark);">Master Admin View &mdash; Select Active Agent Code</label>
       <select id="adminAgentSelect" onchange="onAdminAgentChange()"></select>
     </div>
   </div>
@@ -450,6 +495,7 @@
 
   let session = JSON.parse(localStorage.getItem("rd_agent_session") || "null");
   let activeAgentCode = session ? (session.role === "ADMIN" ? "5" : session.agentCode) : "";
+  let pendingCloseAccNo = null;
 
   let state = {
     today: new Date().toISOString().slice(0, 10),
@@ -636,6 +682,7 @@
     const topMm = Math.max(0, Number(document.getElementById("letterheadTopMm").value) || 42);
 
     const agentTxns = getAgentTransactions();
+    // Only Active accounts appear on the Monthly PDF/Excel sheet
     const activeAccs = [...getAgentAccounts()]
       .filter(a => a.status === "Active")
       .sort((a, b) => (parseInt(a.accNo, 10) || 0) - (parseInt(b.accNo, 10) || 0));
@@ -1125,20 +1172,79 @@
     }
   }
 
-  async function toggleAccountStatus(accNo, currentStatus) {
-    const nextStatus = currentStatus === "Active" ? "Closed" : "Active";
-    const pin = session.pin || prompt(`Enter Admin PIN to mark Agent ${activeAgentCode} • A/C ${accNo} as ${nextStatus}:`);
-    if (!pin) return;
+  async function handleAccountStatusClick(accNo, currentStatus) {
+    if (currentStatus === "Closed") {
+      const pin = session.pin || prompt(`Enter Admin PIN to reopen Agent ${activeAgentCode} • A/C ${accNo}:`);
+      if (!pin) return;
+      showToast("Reopening...");
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "close_or_transfer",
+          agentCode: activeAgentCode,
+          accNo: accNo,
+          closeMode: "reopen",
+          pin: pin
+        })
+      });
+      const result = await res.json();
+      showToast(result.message);
+      if (result.status === "success") await loadData();
+      return;
+    }
 
-    showToast("Updating status...");
+    // Open Smart Close Modal for Active Accounts
+    const acc = getAgentAccounts().find(a => a.accNo === accNo);
+    if (!acc) return;
+    pendingCloseAccNo = accNo;
+    const stats = getAccountStats(acc);
+    const nextAccNo = document.getElementById("newAccNo").value;
+
+    document.getElementById("closeModalTitle").textContent = `Close A/C ${acc.accNo} • ${acc.name}`;
+    document.getElementById("closeModalPin").value = session.pin || "";
+
+    if (stats.monthTotal > 0) {
+      document.getElementById("closeModalDesc").innerHTML =
+        `This account has <b>₹${stats.monthTotal.toLocaleString("en-IN")}</b> collected in <b>${state.currentMonthKey}</b>:<br/><br/>` +
+        `&bull; <b>Option 1 (Refund):</b> Removes the ₹${stats.monthTotal.toLocaleString("en-IN")} current-month entries (deducting from monthly total) and closes A/C ${acc.accNo}.<br/>` +
+        `&bull; <b>Option 2 (Renew / Transfer):</b> Closes A/C ${acc.accNo}, opens new <b>A/C ${nextAccNo}</b>, and moves the ₹${stats.monthTotal.toLocaleString("en-IN")} entries to A/C ${nextAccNo}.`;
+      document.getElementById("btnRefundClose").style.display = "block";
+      document.getElementById("btnTransferClose").textContent = `2. Close & Move ₹${stats.monthTotal.toLocaleString("en-IN")} to New A/C ${nextAccNo}`;
+    } else {
+      document.getElementById("closeModalDesc").innerHTML =
+        `This account has <b>₹0</b> collected in <b>${state.currentMonthKey}</b>.<br/>` +
+        `Closing it will immediately mark A/C ${acc.accNo} as <b>Closed</b> and remove it from the Monthly PDF without affecting monthly totals.`;
+      document.getElementById("btnRefundClose").style.display = "none";
+      document.getElementById("btnTransferClose").textContent = `Close A/C ${acc.accNo} Directly`;
+    }
+
+    document.getElementById("closeModal").style.display = "flex";
+  }
+
+  function closeModalBox() {
+    document.getElementById("closeModal").style.display = "none";
+    pendingCloseAccNo = null;
+  }
+
+  async function executeCloseAction(mode) {
+    const pin = document.getElementById("closeModalPin").value.trim();
+    if (!pin) {
+      showToast("Please enter Admin PIN.");
+      return;
+    }
+    const accNo = pendingCloseAccNo;
+    closeModalBox();
+    showToast("Processing account closure...");
+
     try {
       const res = await fetch(SCRIPT_URL, {
         method: "POST",
         body: JSON.stringify({
-          action: "toggle_status",
+          action: "close_or_transfer",
           agentCode: activeAgentCode,
           accNo: accNo,
-          newStatus: nextStatus,
+          closeMode: mode,
+          newOpeningDate: `${state.currentMonthKey}-01`,
           pin: pin
         })
       });
@@ -1146,7 +1252,7 @@
       showToast(result.message);
       if (result.status === "success") await loadData();
     } catch (e) {
-      showToast("Failed to update status.");
+      showToast("Error processing closure.");
     }
   }
 
@@ -1170,7 +1276,7 @@
           </div>
           <div style="text-align:right;">
             <span class="badge ${a.status === 'Active' ? 'badge-active' : 'badge-closed'}">${a.status}</span><br/>
-            <button class="del-btn" style="background:#f1f5f9; color:#334155;" onclick="toggleAccountStatus('${a.accNo}', '${a.status}')">
+            <button class="del-btn" style="background:#f1f5f9; color:#334155;" onclick="handleAccountStatusClick('${a.accNo}', '${a.status}')">
               ${a.status === 'Active' ? 'Close A/C' : 'Reopen'}
             </button>
           </div>
@@ -1198,7 +1304,7 @@
     t.textContent = msg;
     t.style.display = "block";
     clearTimeout(window._toastTimer);
-    window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 3000);
+    window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 3500);
   }
 </script>
 
