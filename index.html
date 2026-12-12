@@ -129,7 +129,6 @@
     }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; }
-    .btn-secondary { background: #0284c7; color: #fff; margin-top: 8px; }
     .btn-danger { background: var(--danger); color: #fff; margin-top: 8px; }
     .btn-whatsapp { background: #16a34a; color: #fff; margin-top: 10px; }
     .suggestions {
@@ -327,6 +326,14 @@
       font-size: 12px;
       background: #f8fafc;
     }
+    /* Offscreen staging area so PDF builds cleanly without disrupting mobile view */
+    #offscreenPdfStage {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 740px;
+      background: #fff;
+    }
   </style>
 </head>
 <body>
@@ -343,6 +350,7 @@
 </header>
 
 <div id="toast"></div>
+<div id="offscreenPdfStage"></div>
 
 <!-- CLOSE / REFUND / TRANSFER MODAL -->
 <div class="modal-backdrop" id="closeModal">
@@ -485,10 +493,12 @@
           <input type="number" id="letterheadTopMm" value="42" min="0" max="120" />
         </div>
         <button class="btn btn-primary" id="downloadPdfBtn" onclick="generateDirectPDF()">Download A4 PDF Sheet</button>
-        <button class="btn btn-secondary" onclick="downloadExcelSheet()">Download A4 Excel File (.xls)</button>
-        <button class="btn" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="toggleSheetPreview()">Preview Sheet on Screen</button>
+        <button class="btn" id="previewToggleBtn" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="toggleSheetPreview()">Preview Sheet on Screen</button>
 
         <div class="preview-scroll" id="sheetPreviewWrap">
+          <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+            <button type="button" onclick="toggleSheetPreview()" style="background:#dc2626; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;">Close Preview &times;</button>
+          </div>
           <div class="a4-sheet-container" id="sheetRenderTarget"></div>
         </div>
       </div>
@@ -541,6 +551,7 @@
   let session = JSON.parse(localStorage.getItem("rd_agent_session") || "null");
   let activeAgentCode = session ? (session.role === "ADMIN" ? "5" : session.agentCode) : "";
   let pendingCloseAccNo = null;
+  let latestShareText = "";
 
   let state = {
     today: new Date().toISOString().slice(0, 10),
@@ -563,7 +574,6 @@
 
   function getPrevMonthLastDateDot(monthKey) {
     const [yyyy, mm] = (monthKey || state.currentMonthKey).split("-").map(Number);
-    // Day 0 of current month gives the exact last day of previous month
     const lastDayPrevMonth = new Date(yyyy, mm - 1, 0);
     const d = String(lastDayPrevMonth.getDate()).padStart(2, "0");
     const m = String(lastDayPrevMonth.getMonth() + 1).padStart(2, "0");
@@ -731,7 +741,7 @@
     return `DRY COLLECTION OF MONTH ${monthName}-${yyyy} (AGENT CODE: ${activeAgentCode})`;
   }
 
-  function buildReportTableHtml(includeExcelSpacer) {
+  function buildReportTableHtml() {
     const monthKey = document.getElementById("reportMonth").value || state.currentMonthKey;
     const reportTitle = formatReportMonthTitle(monthKey);
     const topMm = Math.max(0, Number(document.getElementById("letterheadTopMm").value) || 42);
@@ -754,12 +764,6 @@
     const rowsPerCol = 33;
     const perPage = rowsPerCol * 3;
     const totalPages = Math.ceil(rowsData.length / perPage);
-
-    const excelSpacerCount = Math.round(topMm / 6.5);
-    let excelSpacerRows = "";
-    for (let s = 0; s < excelSpacerCount; s++) {
-      excelSpacerRows += `<tr style="height:18pt;"><td colspan="9" style="border:none;"></td></tr>`;
-    }
 
     const colGroupHtml = `
       <colgroup>
@@ -800,7 +804,6 @@
           <table>
             ${colGroupHtml}
             <thead>
-              ${includeExcelSpacer ? excelSpacerRows : ""}
               <tr>
                 <th colspan="9" class="title-cell">${reportTitle} ${totalPages > 1 ? `(Page ${p + 1}/${totalPages})` : ""}</th>
               </tr>
@@ -835,21 +838,24 @@
 
   function toggleSheetPreview() {
     const wrap = document.getElementById("sheetPreviewWrap");
+    const btn = document.getElementById("previewToggleBtn");
     if (wrap.style.display === "block") {
       wrap.style.display = "none";
+      btn.textContent = "Preview Sheet on Screen";
       return;
     }
-    const report = buildReportTableHtml(false);
+    const report = buildReportTableHtml();
     if (!report) {
       showToast("No active accounts found for Agent " + activeAgentCode);
       return;
     }
     document.getElementById("sheetRenderTarget").innerHTML = report.html;
     wrap.style.display = "block";
+    btn.textContent = "Hide Sheet Preview";
   }
 
   async function generateDirectPDF() {
-    const report = buildReportTableHtml(false);
+    const report = buildReportTableHtml();
     if (!report) {
       showToast("No active accounts found for Agent " + activeAgentCode);
       return;
@@ -858,12 +864,12 @@
     const btn = document.getElementById("downloadPdfBtn");
     btn.disabled = true;
     btn.textContent = "Generating A4 PDF...";
-    showToast("Building A4 PDF file...");
+    showToast("Generating A4 PDF...");
 
-    const wrap = document.getElementById("sheetPreviewWrap");
-    const target = document.getElementById("sheetRenderTarget");
-    target.innerHTML = report.html;
-    wrap.style.display = "block";
+    // Render inside offscreen container so user stays cleanly on the Accounts tab
+    const stage = document.getElementById("offscreenPdfStage");
+    stage.innerHTML = `<div class="a4-sheet-container">${report.html}</div>`;
+    const target = stage.firstElementChild;
 
     const fileName = `Agent_${activeAgentCode}_Collection_${report.monthKey}.pdf`;
     const opt = {
@@ -876,44 +882,26 @@
 
     try {
       await html2pdf().set(opt).from(target).save();
-      showToast("PDF saved to Downloads!");
+      showToast("A4 PDF downloaded!");
     } catch (err) {
-      showToast("PDF error. Try Excel download or Chrome browser.");
+      showToast("PDF download blocked by app wrapper. Open in Chrome to download PDF.");
     } finally {
+      stage.innerHTML = "";
       btn.disabled = false;
       btn.textContent = "Download A4 PDF Sheet";
     }
   }
 
-  function downloadExcelSheet() {
-    const report = buildReportTableHtml(true);
-    if (!report) {
-      showToast("No active accounts found for Agent " + activeAgentCode);
-      return;
+  function shareSummaryOnWhatsApp() {
+    if (!latestShareText) return;
+    const encoded = encodeURIComponent(latestShareText);
+    // Copy text to clipboard automatically as a backup
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(latestShareText).catch(() => {});
     }
-
-    const excelHtml = `
-      <html xmlns:x="urn:schemas-microsoft-com:office:excel">
-      <head>
-        <meta charset="UTF-8" />
-        <style>
-          table { border-collapse: collapse; font-family: Arial, sans-serif; }
-          th, td { border: 1.5px solid #000; text-align: center; padding: 3px 6px; font-size: 11pt; font-weight: bold; }
-          .title-cell { border: none; font-size: 13pt; }
-        </style>
-      </head>
-      <body>${report.html}</body>
-      </html>
-    `;
-
-    const blob = new Blob([excelHtml], { type: "application/vnd.ms-excel;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `Agent_${activeAgentCode}_Collection_${report.monthKey}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast("Excel sheet downloaded!");
+    // Launch native WhatsApp app directly without leaving the current page in WebView
+    window.location.href = `whatsapp://send?text=${encoded}`;
+    showToast("Opening WhatsApp (summary copied)...");
   }
 
   function switchTab(tab, el) {
@@ -1001,7 +989,6 @@
     const monthTotal = accTxns
       .filter(t => t.monthKey === state.currentMonthKey)
       .reduce((s, t) => s + t.amount, 0);
-    // Any transactions logged prior to the current month plus stored Previous_Months_Balance
     const priorTxnsSum = accTxns
       .filter(t => t.monthKey < state.currentMonthKey && (!acc.openingDate || t.date >= acc.openingDate))
       .reduce((s, t) => s + t.amount, 0);
@@ -1146,15 +1133,14 @@
     const prevLastDateStr = getPrevMonthLastDateDot(state.currentMonthKey);
     const sortedTxns = [...stats.txns].sort((a, b) => b.date.localeCompare(a.date));
 
-    const waText = encodeURIComponent(
+    latestShareText =
       `*RD Account Summary*\n` +
       `Agent Code: ${activeAgentCode}\n` +
       `A/C No: ${acc.accNo}\n` +
       `Name: ${acc.name}\n` +
       `Opening Date: ${formatDisplayDate(acc.openingDate)} (${monthsDone}/12 Months)\n` +
       `Balance as on ${prevLastDateStr}: ₹${stats.prevAsOnBalance.toLocaleString("en-IN")}\n` +
-      `Current Month Total: ₹${stats.monthTotal.toLocaleString("en-IN")}`
-    );
+      `Current Month Total: ₹${stats.monthTotal.toLocaleString("en-IN")}`;
 
     document.getElementById("pbResult").innerHTML = `
       <div class="pb-banner">
@@ -1175,9 +1161,7 @@
         </div>
       </div>
 
-      <a href="https://wa.me/?text=${waText}" target="_blank" style="text-decoration:none;">
-        <button class="btn btn-whatsapp">Share Balance on WhatsApp</button>
-      </a>
+      <button type="button" class="btn btn-whatsapp" onclick="shareSummaryOnWhatsApp()">Share Balance on WhatsApp</button>
 
       <div style="margin-top:16px; font-size:13px; font-weight:700; color:var(--muted);">
         PASSBOOK HISTORY (As on ${prevLastDateStr}: ₹${stats.prevAsOnBalance.toLocaleString("en-IN")})
