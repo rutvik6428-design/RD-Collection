@@ -326,7 +326,6 @@
       font-size: 12px;
       background: #f8fafc;
     }
-    /* Offscreen staging area so PDF builds cleanly without disrupting mobile view */
     #offscreenPdfStage {
       position: fixed;
       left: -9999px;
@@ -483,7 +482,7 @@
     <!-- TAB 3: ACCOUNTS (OPEN / CLOSE / MONTHLY SHEET) -->
     <div id="tab-accounts" class="section">
       <div class="card">
-        <div class="card-title">Download Month-End Collection Sheet (A4 Letterpad)</div>
+        <div class="card-title">Month-End Collection Sheet (A4 Letterpad)</div>
         <div class="form-group">
           <label>Select Month</label>
           <input type="month" id="reportMonth" />
@@ -492,7 +491,7 @@
           <label>Top Letterpad Space (mm) &mdash; Adjust for Printed Header</label>
           <input type="number" id="letterheadTopMm" value="42" min="0" max="120" />
         </div>
-        <button class="btn btn-primary" id="downloadPdfBtn" onclick="generateDirectPDF()">Download A4 PDF Sheet</button>
+        <button class="btn btn-whatsapp" style="margin-top:0;" id="sharePdfBtn" onclick="shareOrSavePDF()">Share / Save A4 PDF Sheet (WhatsApp)</button>
         <button class="btn" id="previewToggleBtn" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="toggleSheetPreview()">Preview Sheet on Screen</button>
 
         <div class="preview-scroll" id="sheetPreviewWrap">
@@ -833,7 +832,7 @@
       `;
     }
 
-    return { html: tablesHtml, monthKey, topMm };
+    return { html: tablesHtml, monthKey, topMm, reportTitle };
   }
 
   function toggleSheetPreview() {
@@ -854,19 +853,18 @@
     btn.textContent = "Hide Sheet Preview";
   }
 
-  async function generateDirectPDF() {
+  async function shareOrSavePDF() {
     const report = buildReportTableHtml();
     if (!report) {
       showToast("No active accounts found for Agent " + activeAgentCode);
       return;
     }
 
-    const btn = document.getElementById("downloadPdfBtn");
+    const btn = document.getElementById("sharePdfBtn");
     btn.disabled = true;
-    btn.textContent = "Generating A4 PDF...";
-    showToast("Generating A4 PDF...");
+    btn.textContent = "Preparing A4 PDF...";
+    showToast("Creating A4 PDF file...");
 
-    // Render inside offscreen container so user stays cleanly on the Accounts tab
     const stage = document.getElementById("offscreenPdfStage");
     stage.innerHTML = `<div class="a4-sheet-container">${report.html}</div>`;
     const target = stage.firstElementChild;
@@ -881,25 +879,54 @@
     };
 
     try {
-      await html2pdf().set(opt).from(target).save();
-      showToast("A4 PDF downloaded!");
+      // Build real PDF Blob instead of triggering WebView's broken blob: download
+      const pdfBlob = await html2pdf().set(opt).from(target).outputPdf("blob");
+      const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+
+      // 1. Primary path: Native Android Share Sheet (pick WhatsApp to send PDF directly, or Files/Drive to save)
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        await navigator.share({
+          files: [pdfFile],
+          title: report.reportTitle,
+          text: report.reportTitle
+        });
+        showToast("PDF shared / saved!");
+      } else {
+        // 2. Fallback for desktop browsers: standard PDF save
+        await html2pdf().set(opt).from(target).save();
+        showToast("PDF downloaded!");
+      }
     } catch (err) {
-      showToast("PDF download blocked by app wrapper. Open in Chrome to download PDF.");
+      if (err && err.name === "AbortError") {
+        showToast("Share cancelled.");
+      } else {
+        // 3. Final fallback if WebView blocks file share: convert to Data URI download
+        try {
+          const dataUri = await html2pdf().set(opt).from(target).outputPdf("datauristring");
+          const link = document.createElement("a");
+          link.href = dataUri;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showToast("PDF generated!");
+        } catch (e2) {
+          showToast("Could not share PDF in this app wrapper. Open link in Chrome to share/save PDF.");
+        }
+      }
     } finally {
       stage.innerHTML = "";
       btn.disabled = false;
-      btn.textContent = "Download A4 PDF Sheet";
+      btn.textContent = "Share / Save A4 PDF Sheet (WhatsApp)";
     }
   }
 
   function shareSummaryOnWhatsApp() {
     if (!latestShareText) return;
     const encoded = encodeURIComponent(latestShareText);
-    // Copy text to clipboard automatically as a backup
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(latestShareText).catch(() => {});
     }
-    // Launch native WhatsApp app directly without leaving the current page in WebView
     window.location.href = `whatsapp://send?text=${encoded}`;
     showToast("Opening WhatsApp (summary copied)...");
   }
