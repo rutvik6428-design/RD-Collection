@@ -202,6 +202,44 @@
       margin-top: 4px;
       cursor: pointer;
     }
+    .day-row {
+      border-bottom: 1px solid var(--border);
+      padding: 11px 0;
+    }
+    .day-row:last-child { border-bottom: none; }
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+    .day-tag {
+      display: inline-block;
+      background: #ccfbf1;
+      color: var(--primary-dark);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      margin-left: 6px;
+      text-transform: uppercase;
+    }
+    .day-details {
+      display: none;
+      margin-top: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .day-detail-item {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      padding: 5px 0;
+      border-bottom: 1px dashed var(--border);
+    }
+    .day-detail-item:last-child { border-bottom: none; }
     .pb-banner {
       background: linear-gradient(135deg, #0f766e, #0284c7);
       color: #fff;
@@ -287,7 +325,7 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.2);
     }
 
-    /* FULL-PAGE A4 REPORT VIEW (WITH BACK BUTTON) */
+    /* FULL-PAGE A4 SHEET VIEW (WITH BACK BUTTON) */
     #fullReportOverlay {
       display: none;
       position: fixed;
@@ -520,7 +558,7 @@
       </div>
     </div>
 
-    <!-- TAB 2: PASSBOOK & BALANCE CHECK -->
+    <!-- TAB 2: PASSBOOK & AGENT DAY-WISE COLLECTION -->
     <div id="tab-passbook" class="section">
       <div class="card">
         <div class="card-title">Customer Balance &amp; Passbook</div>
@@ -530,6 +568,24 @@
         </div>
         <div id="pbQuickList"></div>
         <div id="pbResult"></div>
+      </div>
+
+      <!-- AGENT COLLECTION (DAY-WISE TOTALS) -->
+      <div class="card">
+        <div class="card-title">
+          <span>Agent Collection (Day-Wise)</span>
+          <span style="font-size:12px; color:var(--primary); font-weight:700;" id="agentMonthSumBadge">&#8377;0</span>
+        </div>
+        <div class="form-group">
+          <label>Select Month</label>
+          <input type="month" id="agentDailyMonth" onchange="renderAgentDayWiseCollection()" />
+        </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:8px;">
+          Tap any date below to view account-wise entries for that day.
+        </p>
+        <div id="agentDayWiseList">
+          <p style="font-size:13px; color:var(--muted);">No collections recorded for this month.</p>
+        </div>
       </div>
     </div>
 
@@ -611,6 +667,7 @@
   window.onload = () => {
     setDefaultOpenDate();
     document.getElementById("reportMonth").value = state.currentMonthKey;
+    document.getElementById("agentDailyMonth").value = state.currentMonthKey;
     if (session && session.agentCode) {
       applySessionUI();
       loadData();
@@ -624,6 +681,15 @@
     const m = String(lastDayPrevMonth.getMonth() + 1).padStart(2, "0");
     const y = lastDayPrevMonth.getFullYear();
     return `${d}.${m}.${y}`;
+  }
+
+  function getYesterdayIso(todayIso) {
+    const [y, m, d] = todayIso.split("-").map(Number);
+    const dt = new Date(y, m - 1, d - 1);
+    const yy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
   }
 
   async function loginAgent() {
@@ -728,6 +794,9 @@
 
         document.getElementById("entryDate").value = state.today;
         document.getElementById("reportMonth").value = state.currentMonthKey;
+        if (!document.getElementById("agentDailyMonth").value) {
+          document.getElementById("agentDailyMonth").value = state.currentMonthKey;
+        }
         document.getElementById("headerDate").textContent = "Date: " + formatDisplayDate(state.today);
         refreshAgentScopedViews();
         showToast("Synced!");
@@ -740,7 +809,74 @@
   function refreshAgentScopedViews() {
     updateNextAccountFields();
     renderDashboard();
+    renderAgentDayWiseCollection();
     renderManageAccounts();
+  }
+
+  function renderAgentDayWiseCollection() {
+    const selectedMonth = document.getElementById("agentDailyMonth").value || state.currentMonthKey;
+    const agentTxns = getAgentTransactions().filter(t => t.monthKey === selectedMonth);
+    const agentAccs = getAgentAccounts();
+    const yesterdayIso = getYesterdayIso(state.today);
+
+    const monthTotal = agentTxns.reduce((s, t) => s + t.amount, 0);
+    document.getElementById("agentMonthSumBadge").textContent = "Month Total: ₹" + monthTotal.toLocaleString("en-IN");
+
+    const listEl = document.getElementById("agentDayWiseList");
+    if (agentTxns.length === 0) {
+      listEl.innerHTML = `<p style="font-size:13px; color:var(--muted);">No collections found for Agent ${activeAgentCode} in ${selectedMonth}.</p>`;
+      return;
+    }
+
+    // Group transactions by date
+    const byDate = {};
+    agentTxns.forEach(t => {
+      if (!byDate[t.date]) byDate[t.date] = { date: t.date, total: 0, items: [] };
+      byDate[t.date].total += t.amount;
+      byDate[t.date].items.push(t);
+    });
+
+    const sortedDates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
+
+    listEl.innerHTML = sortedDates.map(dt => {
+      const group = byDate[dt];
+      let badgeHtml = "";
+      if (dt === state.today) badgeHtml = `<span class="day-tag">Today</span>`;
+      else if (dt === yesterdayIso) badgeHtml = `<span class="day-tag">Yesterday</span>`;
+
+      const safeId = "dayDetail_" + dt.replace(/-/g, "_");
+      const detailRows = group.items.map(item => {
+        const acc = agentAccs.find(a => a.accNo === item.accNo);
+        const custName = acc ? acc.name : "Unknown";
+        return `
+          <div class="day-detail-item">
+            <span><b>${item.accNo}</b> &bull; ${custName}</span>
+            <span style="font-weight:700; color:var(--success);">+&#8377;${item.amount.toLocaleString("en-IN")}</span>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div class="day-row">
+          <div class="day-header" onclick="toggleDayDetail('${safeId}')">
+            <div>
+              <div class="li-main">${formatDisplayDate(dt)} ${badgeHtml}</div>
+              <div class="li-sub">${group.items.length} entries &bull; Tap to view accounts</div>
+            </div>
+            <div class="li-amt">&#8377;${group.total.toLocaleString("en-IN")} &#9662;</div>
+          </div>
+          <div class="day-details" id="${safeId}">
+            ${detailRows}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function toggleDayDetail(elId) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.style.display = el.style.display === "block" ? "none" : "block";
   }
 
   function setDefaultOpenDate() {
@@ -905,6 +1041,7 @@
     document.getElementById("tab-" + tab).classList.add("active");
     el.classList.add("active");
     if (tab === "accounts") updateNextAccountFields();
+    if (tab === "passbook") renderAgentDayWiseCollection();
   }
 
   function toggleDateLock() {
