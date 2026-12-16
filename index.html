@@ -369,7 +369,7 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.2);
     }
 
-    /* FULL-PAGE A4 SHEET VIEW (FOR CHROME & DESKTOP) */
+    /* FULL-PAGE A4 SHEET VIEW (8mm LEFT/RIGHT, 12mm BOTTOM MARGIN) */
     #fullReportOverlay {
       display: none;
       position: fixed;
@@ -418,7 +418,7 @@
       width: 210mm;
       min-height: 297mm;
       margin: 14px auto;
-      padding: 42mm 10mm 10mm 10mm;
+      padding: 42mm 8mm 12mm 8mm;
       font-family: Arial, sans-serif;
       box-shadow: 0 4px 16px rgba(0,0,0,0.18);
     }
@@ -429,24 +429,25 @@
     .a4-paper th, .a4-paper td {
       border: 1.5px solid #000;
       text-align: center;
-      padding: 2px 5px;
-      font-size: 11px;
+      padding: 2px 4px;
+      font-size: 10.5px;
       font-weight: bold;
-      height: 20px;
+      height: 18px;
       white-space: nowrap;
     }
     .a4-paper .title-cell {
       border: none;
-      font-size: 13px;
+      font-size: 12.5px;
       padding-bottom: 6px;
       background: transparent;
     }
     .a4-paper th { background: #f1f5f9; }
     .a4-paper .total-row td, .a4-paper .grand-row td {
-      font-size: 12px;
+      font-size: 11px;
       background: #f8fafc;
     }
     @media print {
+      @page { size: A4 portrait; margin: 0; }
       body > *:not(#fullReportOverlay) { display: none !important; }
       #fullReportOverlay {
         position: static;
@@ -457,7 +458,8 @@
       .a4-paper {
         margin: 0;
         box-shadow: none;
-        width: 100%;
+        width: 210mm;
+        height: 297mm;
       }
     }
   </style>
@@ -480,8 +482,8 @@
 <!-- FULL-PAGE A4 SHEET VIEW -->
 <div id="fullReportOverlay">
   <div class="report-topbar">
-    <button type="button" class="report-back-btn" onclick="closeFullReport()">&larr; Close Sheet</button>
-    <span style="font-size:12px; opacity:0.85;">Use Chrome Menu (&vellip;) &rarr; Share &rarr; Print for PDF</span>
+    <button type="button" class="report-back-btn" onclick="closeFullReport()">&larr; Back to App</button>
+    <span style="font-size:12px; opacity:0.85;">A4 Sheet (8mm L/R, 12mm Bottom)</span>
     <button type="button" class="report-print-btn" onclick="window.print()">Print / Save PDF</button>
   </div>
   <div id="fullReportPages"></div>
@@ -645,7 +647,8 @@
           <label>Top Letterpad Space (mm) &mdash; Adjust for Printed Header</label>
           <input type="number" id="letterheadTopMm" value="42" min="0" max="120" />
         </div>
-        <button class="btn btn-primary" onclick="openReportInChrome()">Open A4 Sheet in Chrome (PDF / Print)</button>
+        <button class="btn btn-primary" id="sendPdfBtn" onclick="sendPdfToGmailAndDrive()">Send A4 PDF to Gmail &amp; Drive</button>
+        <button class="btn" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="openFullReportPage()">View A4 Sheet on Screen</button>
       </div>
 
       <!-- ADMIN ONLY: MONTH-END ROLLOVER & ARCHIVE -->
@@ -709,7 +712,7 @@
   let session = JSON.parse(localStorage.getItem("rd_agent_session") || "null");
   let activeAgentCode = session ? (session.role === "ADMIN" ? "5" : session.agentCode) : "";
   let pendingCloseAccNo = null;
-  let archiveCache = {}; // caches on-demand archived rows by "agentCode|accNo|monthKey"
+  let archiveCache = {};
 
   let state = {
     today: new Date().toISOString().slice(0, 10),
@@ -722,26 +725,10 @@
     dateUnlocked: false
   };
 
-  window.onload = async () => {
+  window.onload = () => {
     setDefaultOpenDate();
     document.getElementById("reportMonth").value = state.currentMonthKey;
     document.getElementById("agentDailyMonth").value = state.currentMonthKey;
-
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("report") === "1") {
-      // Opened externally in Chrome for A4 Sheet / PDF printing
-      document.getElementById("loginCard").style.display = "none";
-      const reqAgent = params.get("agent") || "5";
-      const reqMonth = params.get("month") || state.currentMonthKey;
-      const reqTop = Number(params.get("top")) || 42;
-      activeAgentCode = reqAgent;
-      await loadData();
-      document.getElementById("reportMonth").value = reqMonth;
-      document.getElementById("letterheadTopMm").value = reqTop;
-      openFullReportPage();
-      return;
-    }
-
     if (session && session.agentCode) {
       applySessionUI();
       loadData();
@@ -1051,17 +1038,31 @@
     return `DRY COLLECTION OF MONTH ${monthName}-${yyyy} (AGENT CODE: ${activeAgentCode})`;
   }
 
-  function openReportInChrome() {
+  async function sendPdfToGmailAndDrive() {
     const monthKey = document.getElementById("reportMonth").value || state.currentMonthKey;
     const topMm = Math.max(0, Number(document.getElementById("letterheadTopMm").value) || 42);
-    const baseUrl = window.location.origin + window.location.pathname;
-    const targetUrl = `${baseUrl}?report=1&agent=${encodeURIComponent(activeAgentCode)}&month=${encodeURIComponent(monthKey)}&top=${topMm}`;
+    const btn = document.getElementById("sendPdfBtn");
+    btn.disabled = true;
+    btn.textContent = "Generating & Sending PDF...";
+    showToast("Generating A4 PDF & sending to Gmail...");
 
-    if (/Android/i.test(navigator.userAgent)) {
-      const cleanUrl = targetUrl.replace(/^https?:\/\//, "");
-      window.location.href = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end`;
-    } else {
-      window.open(targetUrl, "_blank");
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "email_pdf",
+          agentCode: activeAgentCode,
+          monthKey: monthKey,
+          topMm: topMm
+        })
+      });
+      const result = await res.json();
+      showToast(result.message || "PDF sent to Gmail & Drive!");
+    } catch (e) {
+      showToast("Error sending PDF. Check internet connection.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send A4 PDF to Gmail & Drive";
     }
   }
 
@@ -1088,7 +1089,7 @@
     });
 
     const grandTotal = rowsData.reduce((s, r) => s + r.amount, 0);
-    const rowsPerCol = 33;
+    const rowsPerCol = 42;
     const perPage = rowsPerCol * 3;
     const totalPages = Math.ceil(rowsData.length / perPage);
 
@@ -1127,7 +1128,7 @@
 
       const isLastPage = p === totalPages - 1;
       pagesHtml += `
-        <div class="a4-paper" style="padding-top:${topMm}mm; ${!isLastPage ? 'page-break-after: always;' : ''}">
+        <div class="a4-paper" style="padding: ${topMm}mm 8mm 12mm 8mm; ${!isLastPage ? 'page-break-after: always;' : ''}">
           <table>
             ${colGroupHtml}
             <thead>
@@ -1165,9 +1166,6 @@
   }
 
   function closeFullReport() {
-    if (new URLSearchParams(window.location.search).get("report") === "1") {
-      window.close();
-    }
     document.getElementById("fullReportOverlay").style.display = "none";
   }
 
