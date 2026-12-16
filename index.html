@@ -129,7 +129,7 @@
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-danger { background: var(--danger); color: #fff; margin-top: 8px; }
-    .btn-whatsapp { background: #16a34a; color: #fff; margin-top: 10px; }
+    .btn-amber { background: #b45309; color: #fff; }
     .suggestions {
       position: absolute;
       top: 100%;
@@ -202,6 +202,50 @@
       margin-top: 4px;
       cursor: pointer;
     }
+
+    /* COLLAPSIBLE PASSBOOK MONTH ACCORDION */
+    .pb-month-card {
+      background: #fff;
+      border: 1.5px solid var(--border);
+      border-radius: 11px;
+      margin-bottom: 9px;
+      overflow: hidden;
+    }
+    .pb-month-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      cursor: pointer;
+      background: #f8fafc;
+    }
+    .pb-month-header:active { background: #f0fdfa; }
+    .pb-month-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .pb-month-total {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .pb-month-body {
+      display: none;
+      padding: 4px 14px 10px 14px;
+      border-top: 1px solid var(--border);
+      background: #fff;
+    }
+    .pb-txn-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px dashed var(--border);
+      font-size: 14px;
+    }
+    .pb-txn-row:last-child { border-bottom: none; }
+
     .day-row {
       border-bottom: 1px solid var(--border);
       padding: 11px 0;
@@ -325,7 +369,7 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.2);
     }
 
-    /* FULL-PAGE A4 SHEET VIEW (WITH BACK BUTTON) */
+    /* FULL-PAGE A4 SHEET VIEW (FOR CHROME & DESKTOP) */
     #fullReportOverlay {
       display: none;
       position: fixed;
@@ -436,9 +480,9 @@
 <!-- FULL-PAGE A4 SHEET VIEW -->
 <div id="fullReportOverlay">
   <div class="report-topbar">
-    <button type="button" class="report-back-btn" onclick="closeFullReport()">&larr; Back to App</button>
-    <span style="font-size:12px; opacity:0.85;">Pinch or scroll sideways to view A4 sheet</span>
-    <button type="button" class="report-print-btn" onclick="window.print()">Print</button>
+    <button type="button" class="report-back-btn" onclick="closeFullReport()">&larr; Close Sheet</button>
+    <span style="font-size:12px; opacity:0.85;">Use Chrome Menu (&vellip;) &rarr; Share &rarr; Print for PDF</span>
+    <button type="button" class="report-print-btn" onclick="window.print()">Print / Save PDF</button>
   </div>
   <div id="fullReportPages"></div>
 </div>
@@ -589,7 +633,7 @@
       </div>
     </div>
 
-    <!-- TAB 3: ACCOUNTS (OPEN / CLOSE / MONTHLY SHEET) -->
+    <!-- TAB 3: ACCOUNTS (OPEN / CLOSE / MONTHLY SHEET / ADMIN ROLLOVER) -->
     <div id="tab-accounts" class="section">
       <div class="card">
         <div class="card-title">Month-End Collection Sheet (A4 Letterpad)</div>
@@ -601,7 +645,20 @@
           <label>Top Letterpad Space (mm) &mdash; Adjust for Printed Header</label>
           <input type="number" id="letterheadTopMm" value="42" min="0" max="120" />
         </div>
-        <button class="btn btn-primary" onclick="openFullReportPage()">Generate &amp; Open A4 Sheet Page</button>
+        <button class="btn btn-primary" onclick="openReportInChrome()">Open A4 Sheet in Chrome (PDF / Print)</button>
+      </div>
+
+      <!-- ADMIN ONLY: MONTH-END ROLLOVER & ARCHIVE -->
+      <div class="card" id="adminRolloverCard" style="display:none; background:#fffbeb; border-color:#fcd34d;">
+        <div class="card-title" style="color:#92400e;">Month-End Rollover &amp; Archive (All Agents)</div>
+        <p style="font-size:12.5px; color:#78350f; margin-bottom:12px; line-height:1.45;">
+          After printing your A4 sheet for a completed month, select that month below to roll its totals into <b>Previous Months Balance</b> and move old rows into <b>Transactions_Archive</b>.
+        </p>
+        <div class="form-group">
+          <label style="color:#92400e;">Completed Month to Roll Over</label>
+          <input type="month" id="rolloverMonthInput" />
+        </div>
+        <button class="btn btn-amber" id="rolloverBtn" onclick="runMonthRollover()">Roll Over &amp; Archive Selected Month</button>
       </div>
 
       <div class="card">
@@ -652,7 +709,7 @@
   let session = JSON.parse(localStorage.getItem("rd_agent_session") || "null");
   let activeAgentCode = session ? (session.role === "ADMIN" ? "5" : session.agentCode) : "";
   let pendingCloseAccNo = null;
-  let latestShareText = "";
+  let archiveCache = {}; // caches on-demand archived rows by "agentCode|accNo|monthKey"
 
   let state = {
     today: new Date().toISOString().slice(0, 10),
@@ -660,14 +717,31 @@
     agents: [],
     allAccounts: [],
     allTransactions: [],
+    archivedMonthTotals: [],
     selectedAccNo: null,
     dateUnlocked: false
   };
 
-  window.onload = () => {
+  window.onload = async () => {
     setDefaultOpenDate();
     document.getElementById("reportMonth").value = state.currentMonthKey;
     document.getElementById("agentDailyMonth").value = state.currentMonthKey;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("report") === "1") {
+      // Opened externally in Chrome for A4 Sheet / PDF printing
+      document.getElementById("loginCard").style.display = "none";
+      const reqAgent = params.get("agent") || "5";
+      const reqMonth = params.get("month") || state.currentMonthKey;
+      const reqTop = Number(params.get("top")) || 42;
+      activeAgentCode = reqAgent;
+      await loadData();
+      document.getElementById("reportMonth").value = reqMonth;
+      document.getElementById("letterheadTopMm").value = reqTop;
+      openFullReportPage();
+      return;
+    }
+
     if (session && session.agentCode) {
       applySessionUI();
       loadData();
@@ -683,13 +757,26 @@
     return `${d}.${m}.${y}`;
   }
 
+  function getPrevMonthKey(monthKey) {
+    const [yyyy, mm] = (monthKey || state.currentMonthKey).split("-").map(Number);
+    const dt = new Date(yyyy, mm - 2, 1);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+  }
+
   function getYesterdayIso(todayIso) {
     const [y, m, d] = todayIso.split("-").map(Number);
     const dt = new Date(y, m - 1, d - 1);
-    const yy = dt.getFullYear();
-    const mm = String(dt.getMonth() + 1).padStart(2, "0");
-    const dd = String(dt.getDate()).padStart(2, "0");
-    return `${yy}-${mm}-${dd}`;
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  }
+
+  function formatMonthLabel(monthKey) {
+    const months = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+    const [yyyy, mm] = monthKey.split("-");
+    const mName = months[(parseInt(mm, 10) || 1) - 1] || monthKey;
+    return `${mName} ${yyyy}`;
   }
 
   async function loginAgent() {
@@ -747,9 +834,11 @@
     if (session.role === "ADMIN") {
       document.getElementById("headerTitle").textContent = "DRY Collection • ADMIN";
       document.getElementById("adminFilterCard").style.display = "block";
+      document.getElementById("adminRolloverCard").style.display = "block";
     } else {
       document.getElementById("headerTitle").textContent = `Agent ${session.agentCode} • ${session.agentName}`;
       document.getElementById("adminFilterCard").style.display = "none";
+      document.getElementById("adminRolloverCard").style.display = "none";
     }
   }
 
@@ -781,8 +870,10 @@
         state.agents = data.agents || [];
         state.allAccounts = data.accounts || [];
         state.allTransactions = data.transactions || [];
+        state.archivedMonthTotals = data.archivedMonthTotals || [];
+        archiveCache = {};
 
-        if (session.role === "ADMIN") {
+        if (session && session.role === "ADMIN") {
           const sel = document.getElementById("adminAgentSelect");
           const codes = state.agents.length > 0
             ? state.agents.map(ag => ({ code: ag.agentCode, label: `Agent ${ag.agentCode} — ${ag.agentName}` }))
@@ -790,6 +881,7 @@
           sel.innerHTML = codes.map(c => `<option value="${c.code}">${c.label}</option>`).join("");
           if (!codes.some(c => c.code === activeAgentCode)) activeAgentCode = codes[0].code;
           sel.value = activeAgentCode;
+          document.getElementById("rolloverMonthInput").value = getPrevMonthKey(state.currentMonthKey);
         }
 
         document.getElementById("entryDate").value = state.today;
@@ -813,6 +905,44 @@
     renderManageAccounts();
   }
 
+  async function runMonthRollover() {
+    const targetMonth = document.getElementById("rolloverMonthInput").value;
+    if (!targetMonth) {
+      showToast("Select a completed month first.");
+      return;
+    }
+    if (targetMonth >= state.currentMonthKey) {
+      showToast("You can only roll over completed past months.");
+      return;
+    }
+    if (!confirm(`Roll over ${formatMonthLabel(targetMonth)} for ALL agents? This adds ${formatMonthLabel(targetMonth)} totals to Previous Months Balance and moves those rows to Transactions_Archive.`)) {
+      return;
+    }
+
+    const btn = document.getElementById("rolloverBtn");
+    btn.disabled = true;
+    btn.textContent = "Rolling Over & Archiving...";
+
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "rollover_month",
+          monthKey: targetMonth,
+          pin: session.pin || ""
+        })
+      });
+      const result = await res.json();
+      showToast(result.message);
+      if (result.status === "success") await loadData();
+    } catch (e) {
+      showToast("Error running rollover.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Roll Over & Archive Selected Month";
+    }
+  }
+
   function renderAgentDayWiseCollection() {
     const selectedMonth = document.getElementById("agentDailyMonth").value || state.currentMonthKey;
     const agentTxns = getAgentTransactions().filter(t => t.monthKey === selectedMonth);
@@ -824,11 +954,10 @@
 
     const listEl = document.getElementById("agentDayWiseList");
     if (agentTxns.length === 0) {
-      listEl.innerHTML = `<p style="font-size:13px; color:var(--muted);">No collections found for Agent ${activeAgentCode} in ${selectedMonth}.</p>`;
+      listEl.innerHTML = `<p style="font-size:13px; color:var(--muted);">No active collections found for Agent ${activeAgentCode} in ${selectedMonth}.</p>`;
       return;
     }
 
-    // Group transactions by date
     const byDate = {};
     agentTxns.forEach(t => {
       if (!byDate[t.date]) byDate[t.date] = { date: t.date, total: 0, items: [] };
@@ -920,6 +1049,20 @@
     const [yyyy, mm] = monthKey.split("-");
     const monthName = months[(parseInt(mm, 10) || 1) - 1] || monthKey;
     return `DRY COLLECTION OF MONTH ${monthName}-${yyyy} (AGENT CODE: ${activeAgentCode})`;
+  }
+
+  function openReportInChrome() {
+    const monthKey = document.getElementById("reportMonth").value || state.currentMonthKey;
+    const topMm = Math.max(0, Number(document.getElementById("letterheadTopMm").value) || 42);
+    const baseUrl = window.location.origin + window.location.pathname;
+    const targetUrl = `${baseUrl}?report=1&agent=${encodeURIComponent(activeAgentCode)}&month=${encodeURIComponent(monthKey)}&top=${topMm}`;
+
+    if (/Android/i.test(navigator.userAgent)) {
+      const cleanUrl = targetUrl.replace(/^https?:\/\//, "");
+      window.location.href = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end`;
+    } else {
+      window.open(targetUrl, "_blank");
+    }
   }
 
   function openFullReportPage() {
@@ -1022,17 +1165,10 @@
   }
 
   function closeFullReport() {
-    document.getElementById("fullReportOverlay").style.display = "none";
-  }
-
-  function shareSummaryOnWhatsApp() {
-    if (!latestShareText) return;
-    const encoded = encodeURIComponent(latestShareText);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(latestShareText).catch(() => {});
+    if (new URLSearchParams(window.location.search).get("report") === "1") {
+      window.close();
     }
-    window.location.href = `whatsapp://send?text=${encoded}`;
-    showToast("Opening WhatsApp (summary copied)...");
+    document.getElementById("fullReportOverlay").style.display = "none";
   }
 
   function switchTab(tab, el) {
@@ -1255,6 +1391,22 @@
     if (matches.length === 1) showPassbook(matches[0].accNo);
   }
 
+  function buildMonthRangeDesc(startMonthKey, endMonthKey) {
+    const list = [];
+    let [cy, cm] = endMonthKey.split("-").map(Number);
+    const [sy, sm] = startMonthKey.split("-").map(Number);
+    while (cy > sy || (cy === sy && cm >= sm)) {
+      list.push(`${cy}-${String(cm).padStart(2, "0")}`);
+      cm--;
+      if (cm === 0) {
+        cm = 12;
+        cy--;
+      }
+      if (list.length > 36) break;
+    }
+    return list;
+  }
+
   function showPassbook(accNo) {
     const acc = getAgentAccounts().find(a => a.accNo === accNo);
     if (!acc) return;
@@ -1263,16 +1415,45 @@
     const stats = getAccountStats(acc);
     const monthsDone = calcMonthsElapsed(acc.openingDate, state.today);
     const prevLastDateStr = getPrevMonthLastDateDot(state.currentMonthKey);
-    const sortedTxns = [...stats.txns].sort((a, b) => b.date.localeCompare(a.date));
 
-    latestShareText =
-      `*RD Account Summary*\n` +
-      `Agent Code: ${activeAgentCode}\n` +
-      `A/C No: ${acc.accNo}\n` +
-      `Name: ${acc.name}\n` +
-      `Opening Date: ${formatDisplayDate(acc.openingDate)} (${monthsDone}/12 Months)\n` +
-      `Balance as on ${prevLastDateStr}: ₹${stats.prevAsOnBalance.toLocaleString("en-IN")}\n` +
-      `Current Month Total: ₹${stats.monthTotal.toLocaleString("en-IN")}`;
+    const activeMonthTotals = {};
+    stats.txns.forEach(t => {
+      activeMonthTotals[t.monthKey] = (activeMonthTotals[t.monthKey] || 0) + t.amount;
+    });
+
+    const archTotals = {};
+    state.archivedMonthTotals
+      .filter(x => x.agentCode === activeAgentCode && x.accNo === acc.accNo)
+      .forEach(x => {
+        archTotals[x.monthKey] = x.total;
+      });
+
+    const allKnownMonths = [...Object.keys(activeMonthTotals), ...Object.keys(archTotals)];
+    let startMonthKey = acc.openingDate ? acc.openingDate.slice(0, 7) : state.currentMonthKey;
+    allKnownMonths.forEach(mk => {
+      if (mk && mk < startMonthKey) startMonthKey = mk;
+    });
+
+    const monthKeys = buildMonthRangeDesc(startMonthKey, state.currentMonthKey);
+    const startDateLabel = acc.openingDate ? formatDisplayDate(acc.openingDate) : `01-${startMonthKey.split("-")[1]}-${startMonthKey.split("-")[0]}`;
+
+    const accordionHtml = monthKeys.map(mk => {
+      const hasActive = activeMonthTotals[mk] !== undefined;
+      const mTotal = hasActive ? activeMonthTotals[mk] : (archTotals[mk] || 0);
+      const isArchived = !hasActive && archTotals[mk] !== undefined;
+      const safeBodyId = `pb_mbody_${mk.replace("-", "_")}`;
+      const safeArrowId = `pb_marrow_${mk.replace("-", "_")}`;
+
+      return `
+        <div class="pb-month-card">
+          <div class="pb-month-header" onclick="togglePassbookMonth('${acc.accNo}', '${mk}', ${isArchived})">
+            <span class="pb-month-name">${formatMonthLabel(mk)}</span>
+            <span class="pb-month-total">&#8377;${mTotal.toLocaleString("en-IN")} <span id="${safeArrowId}">&#9662;</span></span>
+          </div>
+          <div class="pb-month-body" id="${safeBodyId}"></div>
+        </div>
+      `;
+    }).join("");
 
     document.getElementById("pbResult").innerHTML = `
       <div class="pb-banner">
@@ -1293,22 +1474,82 @@
         </div>
       </div>
 
-      <button type="button" class="btn btn-whatsapp" onclick="shareSummaryOnWhatsApp()">Share Balance on WhatsApp</button>
-
-      <div style="margin-top:16px; font-size:13px; font-weight:700; color:var(--muted);">
-        PASSBOOK HISTORY (As on ${prevLastDateStr}: ₹${stats.prevAsOnBalance.toLocaleString("en-IN")})
+      <div style="margin:16px 0 10px 0; font-size:13px; font-weight:700; color:var(--muted);">
+        PASSBOOK HISTORY (From ${startDateLabel})
       </div>
       <div>
-        ${sortedTxns.length === 0 ? '<p style="font-size:13px; color:var(--muted); margin-top:8px;">No current-month deposits yet.</p>' :
-          sortedTxns.map(t => `
-            <div class="list-item">
-              <div class="li-main">${formatDisplayDate(t.date)}</div>
-              <div class="li-amt">+&#8377;${t.amount.toLocaleString("en-IN")}</div>
-            </div>
-          `).join("")
-        }
+        ${accordionHtml}
       </div>
     `;
+  }
+
+  async function togglePassbookMonth(accNo, monthKey, isArchived) {
+    const targetBodyId = `pb_mbody_${monthKey.replace("-", "_")}`;
+    const targetArrowId = `pb_marrow_${monthKey.replace("-", "_")}`;
+    const targetBody = document.getElementById(targetBodyId);
+    const targetArrow = document.getElementById(targetArrowId);
+    if (!targetBody) return;
+
+    const wasOpen = targetBody.style.display === "block";
+
+    // Auto-collapse ALL month accordions first
+    document.querySelectorAll(".pb-month-body").forEach(el => { el.style.display = "none"; });
+    document.querySelectorAll("[id^='pb_marrow_']").forEach(el => { el.innerHTML = "&#9662;"; });
+
+    if (wasOpen) return;
+
+    targetBody.style.display = "block";
+    if (targetArrow) targetArrow.innerHTML = "&#9652;";
+
+    const activeEntries = getAgentTransactions()
+      .filter(t => t.accNo === accNo && t.monthKey === monthKey)
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    if (activeEntries.length > 0) {
+      targetBody.innerHTML = activeEntries.map(t => `
+        <div class="pb-txn-row">
+          <span style="font-weight:600;">${formatDisplayDate(t.date)}</span>
+          <span style="font-weight:800; color:var(--success);">+&#8377;${t.amount.toLocaleString("en-IN")}</span>
+        </div>
+      `).join("");
+      return;
+    }
+
+    const cacheKey = `${activeAgentCode}|${accNo}|${monthKey}`;
+    if (isArchived) {
+      if (!archiveCache[cacheKey]) {
+        targetBody.innerHTML = `<p style="font-size:13px; color:var(--muted); padding:8px 0;">Loading ${formatMonthLabel(monthKey)} entries...</p>`;
+        try {
+          const res = await fetch(SCRIPT_URL, {
+            method: "POST",
+            body: JSON.stringify({
+              action: "get_archived_txns",
+              agentCode: activeAgentCode,
+              accNo: accNo,
+              monthKey: monthKey
+            })
+          });
+          const result = await res.json();
+          archiveCache[cacheKey] = (result.status === "success" && result.entries) ? result.entries : [];
+        } catch (e) {
+          targetBody.innerHTML = `<p style="font-size:13px; color:var(--danger); padding:8px 0;">Could not load archive. Check internet.</p>`;
+          return;
+        }
+      }
+
+      const archEntries = [...archiveCache[cacheKey]].sort((a, b) => b.date.localeCompare(a.date));
+      if (archEntries.length > 0) {
+        targetBody.innerHTML = archEntries.map(t => `
+          <div class="pb-txn-row">
+            <span style="font-weight:600;">${formatDisplayDate(t.date)}</span>
+            <span style="font-weight:800; color:var(--success);">+&#8377;${t.amount.toLocaleString("en-IN")}</span>
+          </div>
+        `).join("");
+        return;
+      }
+    }
+
+    targetBody.innerHTML = `<p style="font-size:13px; color:var(--muted); padding:8px 0;">No entries recorded in ${formatMonthLabel(monthKey)}.</p>`;
   }
 
   async function openNewAccount() {
